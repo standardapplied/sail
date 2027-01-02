@@ -5,7 +5,7 @@
   },
   "response": {
     "body": {
-      "activity": 5,
+      "activity": 4,
       "channel_id": "00000000-0000-7000-8000-000000000099",
       "client_id": "thr-remote-runner-1",
       "computer": {
@@ -36,7 +36,7 @@
       "visibility": "channel"
     },
     "headers": {
-      "seq": "5"
+      "seq": "4"
     },
     "status": 200
   }

@@ -536,7 +536,7 @@ class DropsTest {
     assertEquals(new PtyMessage.DropProgress(0, 3), client.next());
     assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), client.next());
     assertTrue(
-        bench.lines.getFirst().startsWith("drop-landed uday acme-dock items=1 bytes=3 ms=875 "),
+        bench.lines.getFirst().startsWith("drop-landed uday acme-dock items=1 bytes=3 ms=1000 "),
         bench.lines.getFirst());
   }
 

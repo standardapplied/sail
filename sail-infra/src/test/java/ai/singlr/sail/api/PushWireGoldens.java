@@ -36,7 +36,6 @@ final class PushWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), () -> AT)) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaId, "ada", "Ada Lovelace", "member");
 
@@ -188,7 +187,6 @@ final class PushWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             () -> AT, badgeNetwork, stores -> Environments.withoutEngine(stores))) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaId, "ada", "Ada Lovelace", "member");
       var bob =

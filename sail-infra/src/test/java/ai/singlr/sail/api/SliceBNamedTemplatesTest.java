@@ -65,7 +65,6 @@ class SliceBNamedTemplatesTest {
                       id -> {}));
               return envs.get();
             })) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var carol = fixture.addPerson("carol", "Carol", "member");
@@ -518,7 +517,6 @@ class SliceBNamedTemplatesTest {
                       id -> {}));
               return envs.get();
             })) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var erin = fixture.addPerson("erin", "Erin", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
@@ -604,7 +602,6 @@ class SliceBNamedTemplatesTest {
   void templateVerbsWithoutEngineReturnContainerErrorAndActiveSandboxBlocksDelete()
       throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       assertEquals(
           201,
@@ -685,7 +682,6 @@ class SliceBNamedTemplatesTest {
                       woken::add));
               return envs.get();
             })) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var erin = fixture.addPerson("erin", "Erin", "admin");
       var chA = createChannel(fixture, ada, "c-a", "chan-a");

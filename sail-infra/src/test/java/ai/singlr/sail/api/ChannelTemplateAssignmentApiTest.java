@@ -710,7 +710,6 @@ final class ChannelTemplateAssignmentApiTest {
             new ManualClock(T0, Duration.ofSeconds(1)),
             SailApiServer.PrivateNetwork.NONE,
             Environments::withoutEngine);
-    fixture.skipDefaultRoutineSeed();
     return fixture;
   }
 

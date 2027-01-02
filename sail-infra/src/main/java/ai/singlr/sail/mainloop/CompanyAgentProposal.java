@@ -91,7 +91,13 @@ final class CompanyAgentProposal {
     if (instructionsMd != null) {
       requireInboxBounded(instructionsMd.trim(), "instructions_md");
     }
-    var threadMode = parseThreadMode(CompanyReadActions.stringArg(args, "thread_mode", null));
+    var scheduleCron = CompanyReadActions.stringArg(args, "schedule_cron", null);
+    var timezone = CompanyReadActions.stringArg(args, "timezone", "UTC");
+    var triggerKind = resolveTriggerKind(scheduleCron, parseBoolArg(args, "webhook", false));
+    var hasEventTrigger = !Strings.isBlank(CompanyReadActions.stringArg(args, "event_type", null));
+    var defaultMode = hasEventTrigger ? ThreadMode.NEW_THREAD : ThreadMode.defaultFor(triggerKind);
+    var threadMode =
+        parseThreadMode(CompanyReadActions.stringArg(args, "thread_mode", null), defaultMode);
     var approvalPolicy =
         parseApprovalPolicy(CompanyReadActions.stringArg(args, "approval_policy", null));
     var budgetCents = parseLongArg(args, "budget_cents", DEFAULT_BUDGET_CENTS);
@@ -99,9 +105,6 @@ final class CompanyAgentProposal {
     var precheckCommand = CompanyReadActions.stringArg(args, "precheck_command", null);
     var silentOnNoop = parseBoolArg(args, "silent_on_noop", true);
     var enabled = parseBoolArg(args, "enabled", true);
-    var scheduleCron = CompanyReadActions.stringArg(args, "schedule_cron", null);
-    var timezone = CompanyReadActions.stringArg(args, "timezone", "UTC");
-    var triggerKind = resolveTriggerKind(scheduleCron, parseBoolArg(args, "webhook", false));
 
     var routineSpec =
         new CreateSpec(
@@ -273,9 +276,9 @@ final class CompanyAgentProposal {
         .orElseThrow(() -> new IllegalArgumentException("runtime must be 'harness' or 'helios'."));
   }
 
-  private static ThreadMode parseThreadMode(String raw) {
+  private static ThreadMode parseThreadMode(String raw, ThreadMode fallback) {
     if (Strings.isBlank(raw)) {
-      return ThreadMode.NEW_THREAD;
+      return fallback;
     }
     return ThreadMode.of(raw.trim())
         .orElseThrow(

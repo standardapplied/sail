@@ -141,7 +141,6 @@ final class TerminalWsTicketWireGoldens {
                       id -> {}));
               return environments.get();
             })) {
-      fixture.skipDefaultRoutineSeed();
       var admin = fixture.addPinnedPerson(ownerPin, "erin", "Erin", "admin");
       Acting.system(
           () ->

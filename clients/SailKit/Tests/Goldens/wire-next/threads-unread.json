@@ -8,7 +8,7 @@
       "schema_version": 1,
       "threads": [
         {
-          "activity": 19,
+          "activity": 18,
           "channel_id": "00000000-0000-7000-8000-000000000170",
           "client_id": "x-t-secret",
           "computer": {
@@ -34,7 +34,7 @@
           "visibility": "restricted"
         },
         {
-          "activity": 15,
+          "activity": 14,
           "channel_id": "00000000-0000-7000-8000-000000000171",
           "client_id": "x-t-open",
           "computer": {
@@ -61,7 +61,7 @@
       ]
     },
     "headers": {
-      "seq": "21"
+      "seq": "20"
     },
     "status": 200
   }

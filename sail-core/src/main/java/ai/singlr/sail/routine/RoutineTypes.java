@@ -116,6 +116,15 @@ public final class RoutineTypes {
     public static Optional<ThreadMode> of(String wire) {
       return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
     }
+
+    /**
+     * Default thread mode when omitted: continuous ({@code schedule}, {@code manual}) agents reuse
+     * one pinned thread and workspace, while per-event ({@code webhook}) agents open an isolated
+     * thread per call.
+     */
+    public static ThreadMode defaultFor(TriggerKind triggerKind) {
+      return triggerKind == TriggerKind.WEBHOOK ? NEW_THREAD : REUSE_THREAD;
+    }
   }
 
   /** Which agent actions during a routine run require human inbox approval. */

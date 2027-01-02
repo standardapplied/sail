@@ -58,7 +58,6 @@ class KnowledgeApiAndAgentActionsTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob Builder", "member");
       var salesId =
@@ -650,7 +649,6 @@ class KnowledgeApiAndAgentActionsTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob Builder", "member");
       var salesId =
@@ -1046,7 +1044,6 @@ class KnowledgeApiAndAgentActionsTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
 
@@ -1283,7 +1280,6 @@ class KnowledgeApiAndAgentActionsTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var carol = fixture.addPerson("carol", "Carol", "member");
@@ -1656,7 +1652,6 @@ class KnowledgeApiAndAgentActionsTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var chRes =
@@ -2090,7 +2085,6 @@ class KnowledgeApiAndAgentActionsTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob Builder", "member");
       var salesId =

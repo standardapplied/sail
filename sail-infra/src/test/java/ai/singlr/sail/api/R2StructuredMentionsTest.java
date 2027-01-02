@@ -52,7 +52,6 @@ class R2StructuredMentionsTest {
   @SuppressWarnings("unchecked")
   void apiPersistsReturnsAndStrictlyValidatesRefsWithoutAffectingEmptyMessages() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var channelId =
           YamlUtil.parseMap(
@@ -234,7 +233,6 @@ class R2StructuredMentionsTest {
   void expanderEnforcesPermissionsZeroOracleR3ConfinementPromptInjectionAndBudgets()
       throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var streamLog = new StreamLog(fixture.db(), StreamLog.Listener.NONE);

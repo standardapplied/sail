@@ -80,7 +80,6 @@ class WireGoldensTest {
   @Test
   void theMessagingRoutesAnswerAsTheWireGoldensSay() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(ADA_ID, "ada", "Ada Lovelace", "member");
       var bob = fixture.addPinnedPerson(BOB_ID, "bob", "Bob", "member");
       var recorder = new Recorder(fixture, new DatabaseCatalog(fixture.db()).id());

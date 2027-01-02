@@ -34,7 +34,6 @@ final class NamedTemplatesWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             DateTimeUtils.clock, SailApiServer.PrivateNetwork.NONE, Environments::withoutEngine)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var channel =
           YamlUtil.parseMap(
@@ -116,7 +115,6 @@ final class NamedTemplatesWireGoldens {
                       id -> {}));
               return envs.get();
             })) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var erin = fixture.addPinnedPerson(ERIN_ID, "erin", "Erin", "admin");
       var dan = fixture.addPinnedPerson(DAN_ID, "dan", "Dan", "admin");

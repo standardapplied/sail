@@ -85,26 +85,81 @@ class RoutineStoreTest {
   }
 
   @Test
-  void seederRunsOnceAndNeverReseedsAfterDelete() {
-    assertTrue(RoutineSeeder.seedForDefaultChannel(db, now.get()));
-    assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
+  void threadModeDefaultsToReuseForContinuousAndNewForPerEvent() {
+    var sched =
+        routines
+            .create(
+                adaId,
+                new CreateSpec(
+                    "daily-loop",
+                    "Daily Loop",
+                    "Continuous loop",
+                    true,
+                    TriggerKind.SCHEDULE,
+                    "0 8 * * 1-5",
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Check blockers.",
+                    null,
+                    500L,
+                    ApprovalPolicy.ASK_OUTBOUND),
+                true)
+            .value()
+            .routine();
+    assertEquals(ThreadMode.REUSE_THREAD, sched.threadMode());
+    assertNotNull(sched.threadId());
 
-    var listed = routines.listForPerson(adaId).value();
-    assertEquals(1, listed.size());
-    var cos = listed.getFirst();
-    assertEquals("chief-of-staff", cos.slug());
-    assertEquals("Chief of Staff", cos.name());
-    assertEquals("0 8 * * 1-5", cos.scheduleCron());
-    assertEquals("UTC", cos.timezone());
-    assertEquals(500L, cos.budgetCents());
-    assertEquals(ApprovalPolicy.ASK_OUTBOUND, cos.approvalPolicy());
-    assertEquals(Instant.parse("2026-06-08T08:00:00Z"), cos.nextRunAt());
+    var manual =
+        routines
+            .create(
+                adaId,
+                new CreateSpec(
+                    "ops-helper",
+                    "Ops Helper",
+                    "On-demand role",
+                    true,
+                    TriggerKind.MANUAL,
+                    null,
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Assist.",
+                    null,
+                    500L,
+                    ApprovalPolicy.ASK_OUTBOUND),
+                true)
+            .value()
+            .routine();
+    assertEquals(ThreadMode.REUSE_THREAD, manual.threadMode());
+    assertNotNull(manual.threadId());
 
-    routines.delete(adaId, cos.id(), true);
-    assertEquals(List.of(), routines.listForPerson(adaId).value());
-    assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
-    assertFalse(RoutineSeeder.seedIfAbsent(db, channelId, adaId, "claude-code", now.get()));
-    assertEquals(List.of(), routines.listForPerson(adaId).value());
+    var webhook =
+        routines
+            .create(
+                adaId,
+                new CreateSpec(
+                    "hook-triage",
+                    "Hook Triage",
+                    "Per-webhook",
+                    true,
+                    TriggerKind.WEBHOOK,
+                    null,
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Handle hook.",
+                    null,
+                    500L,
+                    ApprovalPolicy.ASK_OUTBOUND),
+                true)
+            .value()
+            .routine();
+    assertEquals(ThreadMode.NEW_THREAD, webhook.threadMode());
+    assertNull(webhook.threadId());
   }
 
   @Test

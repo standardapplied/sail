@@ -348,8 +348,6 @@ class TasksCompanyFoundationsTest {
 
       var ch1 = createChannel(fixture, ada, "c-r1", "eng");
       var ch2 = createChannel(fixture, ada, "c-r2", "ops");
-      // First channel creation auto-seeds Chief of Staff and emits channel-scoped
-      // foundations.changed.
       var seedEvents =
           fixture
               .stores()
@@ -358,11 +356,7 @@ class TasksCompanyFoundationsTest {
               .stream()
               .filter(e -> e.type() == StreamLog.EventType.FOUNDATIONS_CHANGED)
               .toList();
-      assertEquals(1, seedEvents.size(), "first channel seed emits foundations.changed");
-      assertEquals(ch1, seedEvents.getFirst().channelId());
-      assertEquals(
-          "routine",
-          asMap(YamlUtil.parseMap(seedEvents.getFirst().payload()).get("object")).get("kind"));
+      assertEquals(0, seedEvents.size(), "channel creation does not auto-seed routines");
 
       fixture.send(
           "POST", "/v1/channels/" + ch2 + "/members", ada.token(), Map.of("id", outsider.id()));
@@ -408,8 +402,12 @@ class TasksCompanyFoundationsTest {
         var routineBody = YamlUtil.parseMap(createdRoutineResp.body());
         var routineId = routineBody.get("id").toString();
         assertEquals("0 9 * * *", routineBody.get("schedule_cron"));
+        assertEquals("reuse_thread", routineBody.get("thread_mode"));
 
-        // Ada (member of ch1) receives channel-scoped foundations.changed; outsider does NOT.
+        var deskCreatedEvent = adaStream.nextFrame(WAIT).json();
+        assertEquals("thread.added", deskCreatedEvent.get("type"));
+        assertEquals(ch1, deskCreatedEvent.get("channel_id"));
+
         var routineCreatedEvent = adaStream.nextFrame(WAIT).json();
         assertEquals("foundations.changed", routineCreatedEvent.get("type"));
         assertEquals(ch1, routineCreatedEvent.get("channel_id"));
@@ -440,15 +438,23 @@ class TasksCompanyFoundationsTest {
         assertEquals(200, updatedRoutine.statusCode(), updatedRoutine.body());
         assertEquals("0 8 * * *", YamlUtil.parseMap(updatedRoutine.body()).get("schedule_cron"));
 
-        // Outsider (member of ch2, not ch1) receives ONLY the ch2 event, NEVER ch1's events!
+        var outsiderDeskAdded = outsiderStream.nextFrame(WAIT).json();
+        assertEquals("thread.added", outsiderDeskAdded.get("type"));
+        assertEquals(ch2, outsiderDeskAdded.get("channel_id"));
+
         var outsiderMoved = outsiderStream.nextFrame(WAIT).json();
         assertEquals("foundations.changed", outsiderMoved.get("type"));
         assertEquals(ch2, outsiderMoved.get("channel_id"));
         assertEquals(Map.of("kind", "routine", "id", routineId), outsiderMoved.get("object"));
 
-        // Ada (member of both ch1 and ch2) receives both move notifications.
+        var adaDeskAdded = adaStream.nextFrame(WAIT).json();
+        assertEquals("thread.added", adaDeskAdded.get("type"));
+        assertEquals(ch2, adaDeskAdded.get("channel_id"));
         assertEquals("foundations.changed", adaStream.nextFrame(WAIT).json().get("type"));
         assertEquals("foundations.changed", adaStream.nextFrame(WAIT).json().get("type"));
+        var adaOldDeskDetached = adaStream.nextFrame(WAIT).json();
+        assertEquals("thread.changed", adaOldDeskDetached.get("type"));
+        assertEquals(ch1, adaOldDeskDetached.get("channel_id"));
 
         // No-op routine PUT skips write and emits no foundations.changed.
         var posBeforeNoopRoutine = fixture.stores().streamLog().position();
@@ -478,7 +484,9 @@ class TasksCompanyFoundationsTest {
         assertEquals("foundations.changed", routineDeleted.get("type"));
         assertEquals(ch2, routineDeleted.get("channel_id"));
         assertEquals(Map.of("kind", "routine", "id", routineId), routineDeleted.get("object"));
+        assertEquals("thread.changed", outsiderStream.nextFrame(WAIT).json().get("type"));
         assertEquals("foundations.changed", adaStream.nextFrame(WAIT).json().get("type"));
+        assertEquals("thread.changed", adaStream.nextFrame(WAIT).json().get("type"));
 
         // Skill create, update, delete emit company-wide foundations.changed.
         var createdSkill =

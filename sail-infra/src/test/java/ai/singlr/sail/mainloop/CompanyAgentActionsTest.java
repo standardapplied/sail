@@ -501,6 +501,49 @@ final class CompanyAgentActionsTest {
     }
   }
 
+  @Test
+  void agentCreateProposalDefaultsThreadModeByTriggerShape() {
+    try (var world = new CompanyTestWorld(tempDir)) {
+      var routines = new RoutineStore(world.db, world.clock);
+      var triggers = new RoutineTriggerStore(world.db, world.clock);
+      var stores =
+          world.stores.withKnowledge(null, new FdeStore(world.db)).withRoutines(routines, triggers);
+      var scope = world.scope(ApprovalPolicy.AUTO, 0);
+
+      var scheduled =
+          CompanyAgentProposal.parseAndValidate(
+              stores,
+              scope,
+              Map.of(
+                  "name", "Daily Brief",
+                  "prompt", "Post daily brief.",
+                  "schedule_cron", "0 8 * * 1-5"));
+      assertEquals(RoutineTypes.ThreadMode.REUSE_THREAD, scheduled.routine().threadMode());
+
+      var manual =
+          CompanyAgentProposal.parseAndValidate(
+              stores, scope, Map.of("name", "Ops Helper", "prompt", "Help ops."));
+      assertEquals(RoutineTypes.ThreadMode.REUSE_THREAD, manual.routine().threadMode());
+
+      var webhook =
+          CompanyAgentProposal.parseAndValidate(
+              stores,
+              scope,
+              Map.of("name", "Hook Triage", "prompt", "Handle hook.", "webhook", true));
+      assertEquals(RoutineTypes.ThreadMode.NEW_THREAD, webhook.routine().threadMode());
+
+      var eventTriggered =
+          CompanyAgentProposal.parseAndValidate(
+              stores,
+              scope,
+              Map.of(
+                  "name", "Event Triage",
+                  "prompt", "Handle event.",
+                  "event_type", "thread.added"));
+      assertEquals(RoutineTypes.ThreadMode.NEW_THREAD, eventTriggered.routine().threadMode());
+    }
+  }
+
   private record CliResult(int exitCode, String stdout) {}
 
   private static CliResult runCli(String... args) {

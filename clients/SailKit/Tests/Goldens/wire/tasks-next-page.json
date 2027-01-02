@@ -9,7 +9,7 @@
         {
           "blocked_by": [],
           "thread": {
-            "activity": 9,
+            "activity": 8,
             "channel_id": "00000000-0000-7000-8000-000000000050",
             "client_id": "th-cross-1",
             "computer": {
@@ -61,7 +61,7 @@
       "schema_version": 1
     },
     "headers": {
-      "seq": "26"
+      "seq": "25"
     },
     "status": 200
   }

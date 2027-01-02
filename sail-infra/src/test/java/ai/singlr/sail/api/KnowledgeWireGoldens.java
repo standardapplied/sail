@@ -33,7 +33,6 @@ final class KnowledgeWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
@@ -505,6 +504,8 @@ final class KnowledgeWireGoldens {
                   "Ops Analyst",
                   "trigger_kind",
                   "manual",
+                  "thread_mode",
+                  "new_thread",
                   "channel_id",
                   opsId,
                   "agent",

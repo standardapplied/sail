@@ -3583,13 +3583,23 @@ class PtySessionHostTest {
         PtyWire.write(unix, new PtyMessage.Create("m7", List.of(), "/tmp", "beta", "", 80, 24));
         assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(unix));
 
-        // Attach and verify ReplayBegin.offset >= 0 and unknown frames while attached.
         PtyWire.write(unix, new PtyMessage.Attach("m7", true));
         assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(unix));
-        assertInstanceOf(PtyMessage.Resized.class, PtyWire.read(unix));
-        var liveBegin = assertInstanceOf(PtyMessage.ReplayBegin.class, PtyWire.read(unix));
-        assertTrue(liveBegin.offset() >= 0, "live attach offset >= 0: " + liveBegin);
-        awaitText(unix, "READY");
+        var liveReplay = readReplay(unix);
+        assertTrue(liveReplay.begin().offset() >= 0, "live attach offset >= 0: " + liveReplay);
+        var seen = new StringBuilder(liveReplay.text());
+        var gotInitialWriter = false;
+        while (!gotInitialWriter || !seen.toString().contains("READY")) {
+          var msg = PtyWire.read(unix);
+          if (msg instanceof PtyMessage.WriterChanged wc) {
+            assertEquals(new PtyMessage.WriterChanged("uday", true), wc);
+            gotInitialWriter = true;
+          } else if (msg instanceof PtyMessage.Output o) {
+            seen.append(new String(o.bytes(), StandardCharsets.UTF_8));
+          } else if (msg instanceof PtyMessage.SessionEnded) {
+            throw new AssertionError("session ended before READY and initial writer: " + seen);
+          }
+        }
 
         // Send unknown frame type 201 while attached, then toggle Presence and send Input.
         unix.write(ByteBuffer.allocate(7).putInt(3).put((byte) 201).putShort((short) 7).flip());

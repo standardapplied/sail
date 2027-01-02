@@ -19,6 +19,7 @@ import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.traces.ColdTraceStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -70,30 +71,18 @@ final class ConfigureWireGoldens {
                 opsCh,
                 bench.samId);
 
-        var cosResp =
-            http.send(
-                "POST",
-                "/v1/routines",
-                sam,
-                Map.of(
-                    "slug",
-                    "chief-of-staff",
-                    "name",
-                    "Chief of Staff",
-                    "trigger_kind",
-                    "schedule",
-                    "schedule_cron",
-                    "0 8 * * 1-5",
-                    "timezone",
-                    "UTC",
-                    "channel_id",
-                    opsCh,
-                    "agent",
-                    "claude-code",
-                    "prompt",
-                    "Morning briefing.",
-                    "daily_budget_cents",
-                    2000));
+        var cosBody = new LinkedHashMap<String, Object>();
+        cosBody.put("slug", "chief-of-staff");
+        cosBody.put("name", "Chief of Staff");
+        cosBody.put("trigger_kind", "schedule");
+        cosBody.put("schedule_cron", "0 8 * * 1-5");
+        cosBody.put("timezone", "UTC");
+        cosBody.put("channel_id", opsCh);
+        cosBody.put("agent", "claude-code");
+        cosBody.put("prompt", "Morning briefing.");
+        cosBody.put("thread_mode", "new_thread");
+        cosBody.put("daily_budget_cents", 2000);
+        var cosResp = http.send("POST", "/v1/routines", sam, cosBody);
         assertEquals(201, cosResp.statusCode(), cosResp.body());
         var cosId = YamlUtil.parseMap(cosResp.body()).get("id").toString();
 

@@ -19,6 +19,7 @@ import ai.singlr.sail.store.WebauthnCredentialStore;
 import ai.singlr.sail.webauthn.RegisteredCredential;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -256,6 +257,25 @@ final class CompanyAndFoundationsWireGoldens {
                       .body())
               .get("id")
               .toString();
+      var seededCosBody = new LinkedHashMap<String, Object>();
+      seededCosBody.put("slug", "chief-of-staff");
+      seededCosBody.put("name", "Chief of Staff");
+      seededCosBody.put(
+          "description",
+          "Weekday morning operational briefing covering open tasks, pending approvals, and active"
+              + " threads.");
+      seededCosBody.put("trigger_kind", "schedule");
+      seededCosBody.put("schedule_cron", "0 8 * * 1-5");
+      seededCosBody.put("timezone", "UTC");
+      seededCosBody.put("channel_id", appChannel);
+      seededCosBody.put("agent", "claude-code");
+      seededCosBody.put(
+          "prompt",
+          "Review open tasks, pending approvals, and recent channel activity. Post a concise"
+              + " morning briefing highlighting blockers, priorities, and recommended next steps.");
+      seededCosBody.put("thread_mode", "new_thread");
+      assertEquals(
+          201, fixture.send("POST", "/v1/routines", ada.token(), seededCosBody).statusCode());
       var opsChannel =
           YamlUtil.parseMap(
                   fixture
@@ -295,30 +315,18 @@ final class CompanyAndFoundationsWireGoldens {
           fixture::send, "company-agents", "GET", "/v1/company/agents", ada.token(), null);
 
       // Populated routines.
-      var createdRoutine =
-          fixture.send(
-              "POST",
-              "/v1/routines",
-              ada.token(),
-              Map.of(
-                  "slug",
-                  "morning-triage",
-                  "name",
-                  "Morning Triage",
-                  "description",
-                  "Summarize overnight errors.",
-                  "trigger_kind",
-                  "schedule",
-                  "schedule_cron",
-                  "0 9 * * 1-5",
-                  "timezone",
-                  "UTC",
-                  "channel_id",
-                  appChannel,
-                  "agent",
-                  "claude-code",
-                  "prompt",
-                  "Review overnight error logs and summarize top regressions."));
+      var triageBody = new LinkedHashMap<String, Object>();
+      triageBody.put("slug", "morning-triage");
+      triageBody.put("name", "Morning Triage");
+      triageBody.put("description", "Summarize overnight errors.");
+      triageBody.put("trigger_kind", "schedule");
+      triageBody.put("schedule_cron", "0 9 * * 1-5");
+      triageBody.put("timezone", "UTC");
+      triageBody.put("channel_id", appChannel);
+      triageBody.put("agent", "claude-code");
+      triageBody.put("prompt", "Review overnight error logs and summarize top regressions.");
+      triageBody.put("thread_mode", "new_thread");
+      var createdRoutine = fixture.send("POST", "/v1/routines", ada.token(), triageBody);
       assertEquals(201, createdRoutine.statusCode(), createdRoutine.body());
       recorder.record(fixture::send, "routines", "GET", "/v1/routines", ada.token(), null);
 
@@ -489,7 +497,6 @@ final class CompanyAndFoundationsWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var chId =
           YamlUtil.parseMap(

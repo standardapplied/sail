@@ -25,7 +25,6 @@ class XHomeCountsApiTest {
   @Test
   void unreadThreadsCountMatchesUnreadListAndStaysLiveViaPersonalCountsChanged() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
 

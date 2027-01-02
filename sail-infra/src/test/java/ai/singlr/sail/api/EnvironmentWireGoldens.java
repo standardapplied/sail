@@ -62,7 +62,6 @@ final class EnvironmentWireGoldens {
                       id -> {}));
               return environments.get();
             })) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "member");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
       var carol =

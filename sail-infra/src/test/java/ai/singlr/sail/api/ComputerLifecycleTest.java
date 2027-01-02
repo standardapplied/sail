@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
+import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTypes;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
@@ -193,12 +195,12 @@ class ComputerLifecycleTest {
     tasks.put(bench.samId, holding, change(null));
     tasks.put(bench.samId, holding, change(Task.Stage.DONE));
     bench.computers.holdsWork.put(place(holding), ComputerMaker.Why.UNSAVED);
+    bench.chat.clock.advance(ComputerRules.DONE_KEPT);
     bench
         .stores
         .computers()
         .moved(stopped, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
     bench.computers.running.put(place(stopped), false);
-    bench.chat.clock.advance(ComputerRules.DONE_KEPT);
     bench.computers.onSeen =
         () ->
             bench
@@ -862,5 +864,226 @@ class ComputerLifecycleTest {
             Map.of(), Set.of(), Set.of(), Map.of(), Optional.empty(), null, null);
     assertEquals(Set.of(), nullRemoteSeen.unreachableRunners());
     assertEquals(Map.of(), nullRemoteSeen.remote());
+  }
+
+  @Test
+  void stoppedSandboxesRetireByOwnerDoneInactivityAndNewThreadRoutineTtlWhileDeskAndKeptSurvive() {
+    var routines = new RoutineStore(bench.chat.db, bench.chat.clock);
+    var deskRoutine =
+        routines
+            .create(
+                bench.samId,
+                new RoutineTypes.CreateSpec(
+                    "daily-ops",
+                    "Daily Ops",
+                    "",
+                    true,
+                    RoutineTypes.TriggerKind.SCHEDULE,
+                    "0 8 * * 1-5",
+                    "UTC",
+                    bench.acmeChannel.id(),
+                    bench.samId,
+                    "claude-code",
+                    "Brief.",
+                    RoutineTypes.ThreadMode.REUSE_THREAD,
+                    500L,
+                    RoutineTypes.ApprovalPolicy.ASK_OUTBOUND),
+                true)
+            .value()
+            .routine();
+    var deskThread = deskRoutine.threadId();
+    var deskBegun =
+        bench
+            .stores
+            .computers()
+            .begin(bench.samId, deskThread, List.of(ThreadBench.computerOf(deskThread)), 9, true);
+    bench.stores.computers().ran(deskThread, deskBegun.value().attempt(), "v1");
+    bench.computers.running.put(place(deskThread), true);
+    bench.computers.threads.put(place(deskThread), deskThread);
+    var tasks = new TaskStore(bench.chat.db, bench.stores.streamLog(), bench.chat.clock);
+    tasks.put(bench.samId, deskThread, change(null));
+    tasks.put(bench.samId, deskThread, change(Task.Stage.DONE));
+
+    var oneOffRoutine =
+        routines
+            .create(
+                bench.samId,
+                new RoutineTypes.CreateSpec(
+                    "hook-triage",
+                    "Hook Triage",
+                    "",
+                    true,
+                    RoutineTypes.TriggerKind.WEBHOOK,
+                    null,
+                    "UTC",
+                    bench.acmeChannel.id(),
+                    bench.samId,
+                    "claude-code",
+                    "Triage.",
+                    RoutineTypes.ThreadMode.NEW_THREAD,
+                    500L,
+                    RoutineTypes.ApprovalPolicy.ASK_OUTBOUND),
+                true)
+            .value()
+            .routine();
+    var routineRunThread = running("th-routine-run");
+    var claimed =
+        routines
+            .claimManual(bench.samId, oneOffRoutine.id(), true, bench.chat.clock.instant())
+            .orElseThrow();
+    routines.attachThread(claimed.run().id(), oneOffRoutine.id(), routineRunThread, false);
+    routines.completeRun(
+        claimed.run().id(),
+        RoutineTypes.RunStatus.COMPLETED,
+        0L,
+        "Done",
+        null,
+        bench.chat.clock.instant());
+
+    var waitingApprovalThread = running("th-routine-approval");
+    var waitingClaim =
+        routines
+            .claimManual(bench.samId, oneOffRoutine.id(), true, bench.chat.clock.instant())
+            .orElseThrow();
+    routines.attachThread(
+        waitingClaim.run().id(), oneOffRoutine.id(), waitingApprovalThread, false);
+    bench.chat.db.execute(
+        "UPDATE routine_runs SET status = 'waiting_approval' WHERE id = ?1",
+        waitingClaim.run().id());
+
+    var regularStopped = running("th-regular-stopped");
+    var holdingStopped = running("th-holding-stopped");
+    bench.computers.holdsWork.put(place(holdingStopped), ComputerMaker.Why.UNSAVED);
+    for (var tid :
+        List.of(routineRunThread, waitingApprovalThread, regularStopped, holdingStopped)) {
+      bench.stores.computers().moved(tid, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+      bench.computers.running.put(place(tid), false);
+    }
+
+    var ownerDoneThread = running("th-owner-done");
+    var ownerDoneActiveThread = running("th-owner-done-active");
+    var reopenedThread = running("th-reopened");
+    for (var tid : List.of(ownerDoneThread, ownerDoneActiveThread, reopenedThread)) {
+      bench.chat.db.execute(
+          "INSERT INTO thread_reads (thread_id, person_id, seq, done_at)"
+              + " VALUES (?1, ?2, 1, ?3)"
+              + " ON CONFLICT (thread_id, person_id) DO UPDATE SET done_at = excluded.done_at",
+          tid,
+          bench.samId,
+          bench.chat.clock.instant());
+    }
+    bench.stores.threads().reopenThread(bench.samId, reopenedThread);
+
+    var keptSandbox = running("th-keep-alive");
+    bench.stores.computers().setKeepAlive(bench.samId, keptSandbox, true);
+    bench.chat.db.execute(
+        "INSERT INTO thread_reads (thread_id, person_id, seq, done_at)"
+            + " VALUES (?1, ?2, 1, ?3)"
+            + " ON CONFLICT (thread_id, person_id) DO UPDATE SET done_at = excluded.done_at",
+        keptSandbox,
+        bench.samId,
+        bench.chat.clock.instant());
+
+    var externalStop = running("th-external-stop");
+    bench.computers.attended.add(place(externalStop));
+
+    bench.chat.clock.advance(ComputerRules.IDLE);
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.STOPPED, state(deskThread));
+    assertEquals(ComputerStore.State.RUNNING, state(keptSandbox));
+    assertEquals(ComputerStore.State.STOPPED, state(routineRunThread));
+
+    bench.chat.clock.advance(
+        ComputerRules.ROUTINE_RUN_KEPT.minus(ComputerRules.IDLE).minusMinutes(1));
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.STOPPED, state(routineRunThread));
+
+    bench.chat.clock.advance(Duration.ofMinutes(1));
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.GONE, state(routineRunThread));
+    assertEquals(ComputerStore.State.STOPPED, state(waitingApprovalThread));
+    assertEquals(ComputerStore.State.STOPPED, state(regularStopped));
+    assertEquals(ComputerStore.State.STOPPED, state(deskThread));
+
+    bench.chat.clock.advance(Duration.ofDays(5));
+    bench.chat.db.execute(
+        "INSERT INTO thread_turns"
+            + " (thread_id, turn, agent, session, handed_from, handed_to, since, ended_at)"
+            + " VALUES (?1, 1, 'claude-code', 's-od', 0, 1, ?2, ?2)",
+        ownerDoneActiveThread,
+        bench.chat.clock.instant());
+
+    bench.computers.attended.remove(place(externalStop));
+    bench.computers.running.put(place(externalStop), false);
+    bench.chat.clock.advance(Duration.ofDays(1));
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.GONE, state(regularStopped));
+    assertEquals(ComputerStore.State.GONE, state(ownerDoneThread));
+    assertEquals(ComputerStore.State.STOPPED, state(ownerDoneActiveThread));
+    assertEquals(ComputerStore.State.STOPPED, state(reopenedThread));
+    assertEquals(ComputerStore.State.STOPPED, state(holdingStopped));
+    assertEquals(List.of(ComputerRules.keptNote(ComputerMaker.Why.UNSAVED)), notes(holdingStopped));
+    assertEquals(ComputerStore.State.STOPPED, state(deskThread));
+    assertEquals(ComputerStore.State.STOPPED, state(waitingApprovalThread));
+    assertEquals(ComputerStore.State.RUNNING, state(keptSandbox));
+    assertEquals(ComputerStore.State.STOPPED, state(externalStop));
+
+    bench.chat.clock.advance(ComputerRules.IDLE);
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.GONE, state(reopenedThread));
+    assertEquals(ComputerStore.State.STOPPED, state(ownerDoneActiveThread));
+
+    bench.chat.clock.advance(Duration.ofDays(30));
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.STOPPED, state(deskThread));
+    assertEquals(ComputerStore.State.STOPPED, state(waitingApprovalThread));
+    assertEquals(ComputerStore.State.RUNNING, state(keptSandbox));
+    assertEquals(ComputerStore.State.GONE, state(ownerDoneActiveThread));
+    assertEquals(ComputerStore.State.GONE, state(externalStop));
+    assertEquals(List.of(ComputerRules.keptNote(ComputerMaker.Why.UNSAVED)), notes(holdingStopped));
+
+    routines.update(
+        bench.samId,
+        deskRoutine.id(),
+        new RoutineTypes.UpdateSpec(
+            null, null, false, null, null, null, null, null, null, null, null, null, null),
+        true);
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.GONE, state(deskThread));
+  }
+
+  @Test
+  void runningOwnerDoneSandboxWithUnsavedWorkIsToldOnceAndRecheckedDaily() {
+    var thread = running("th-owner-done-running-keep");
+    bench.computers.attended.add(place(thread));
+    bench.computers.holdsWork.put(place(thread), ComputerMaker.Why.UNSAVED);
+    bench.chat.db.execute(
+        "INSERT INTO thread_reads (thread_id, person_id, seq, done_at)"
+            + " VALUES (?1, ?2, 1, ?3)"
+            + " ON CONFLICT (thread_id, person_id) DO UPDATE SET done_at = excluded.done_at",
+        thread,
+        bench.samId,
+        bench.chat.clock.instant());
+
+    bench.chat.clock.advance(ComputerRules.DONE_KEPT);
+    bench.computers.attended.remove(place(thread));
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.STOPPED, state(thread));
+    assertEquals(List.of(ComputerRules.keptNote(ComputerMaker.Why.UNSAVED)), notes(thread));
+
+    bench.chat.clock.advance(ComputerRules.KEPT_RECHECK);
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.STOPPED, state(thread));
+    assertEquals(List.of(ComputerRules.keptNote(ComputerMaker.Why.UNSAVED)), notes(thread));
+
+    bench.chat.clock.advance(ComputerRules.DONE_KEPT);
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.STOPPED, state(thread));
+    assertEquals(List.of(ComputerRules.keptNote(ComputerMaker.Why.UNSAVED)), notes(thread));
+
+    bench.computers.holdsWork.clear();
+    bench.chat.clock.advance(ComputerRules.KEPT_RECHECK);
+    lifecycle.sweep();
+    assertEquals(ComputerStore.State.GONE, state(thread));
   }
 }
