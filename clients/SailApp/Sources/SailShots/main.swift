@@ -375,6 +375,7 @@ enum Shots {
         try await ChannelSetupShots.run(into: folder)
         try await TemplateShots.run(into: folder)
         try await CloudShots.run(into: folder)
+        try await TasksShots.run(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
                 let url = folder.appending(path: "\(scene.name)-\(lookName).png")
@@ -393,6 +394,8 @@ enum Shots {
 let folder = CommandLine.arguments.dropFirst().first.map { URL(filePath: $0) } ?? URL(filePath: "shots")
 if CommandLine.arguments.dropFirst(2).first == "templates" {
     try await TemplateShots.run(into: folder)
+} else if CommandLine.arguments.dropFirst(2).first == "tasks" {
+    try await TasksShots.run(into: folder)
 } else {
     try await Shots.run(into: folder)
 }
