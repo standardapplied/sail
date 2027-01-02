@@ -9,8 +9,8 @@ import SailShell
 import SwiftUI
 
 /// The Cloud's sandboxes in Terminals' side panel, and New workspace on its sheet, over the shots' control plane, drawn by AppKit at 2x
-/// in both looks through what the person would do: a list of every kind of sandbox (kept and running with sessions, running, starting,
-/// stopped, kept and stopped); every head as it is under the pointer, a stopped one's Start showing, and one being started; a start refused; a
+/// in both looks through what the person would do: a list of every kind of sandbox it lists (kept and running with sessions, running,
+/// starting, kept and stopped; one stopped and not kept, which the server sends too, has no head); every head as it is under the pointer, a stopped one's Start showing, and one being started; a start refused; a
 /// head's menu, of a stopped one and of a running one; and the form empty, filled with every field, refused under a field and over the
 /// whole, on its way, with its choices not read, and its machines' menu open, one draining. No window is ordered in, and each stands off every screen, as its menus float in panels of their own.
 @MainActor
@@ -172,7 +172,7 @@ struct SandboxDesk: Transport {
         sandbox("r1", "c2", "ZFS pool", "running", state: "needs_you", sessions: [session("app-codex", "codex", harness: "codex")]),
         sandbox("r2", "c1", "Docs for the release", "running"),
         sandbox("b1", "c2", "Try Postgres 17", "starting"),
-        sandbox(stopped, "c1", "Bump the SDK", "stopped"),
+        sandbox(stopped, "c1", "Bump the SDK", "stopped", kept: true),
         sandbox("k2", "c2", "Postgres failover drill", "stopped", kept: true),
         sandbox("s2", "c1", "Fix the flaky upload test on every runner", "stopped", state: "waiting"),
     ] }

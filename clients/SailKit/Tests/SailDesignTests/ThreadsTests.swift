@@ -17,6 +17,19 @@ import Testing
         #expect(MessageFacts.Steps(count: 14, worked: 372).said == "Worked for 6 min, 14 steps")
     }
 
+    /// A title is said without the Markdown marks the server leaves in one it made from a message's first line; a character that
+    /// marks nothing stays, a title that is only marks is said as written, and one with no words is untitled.
+    @Test(arguments: [
+        ("**Morning briefing (Dec 30):** Nothing urgent", "Morning briefing (Dec 30): Nothing urgent"), ("Fix the *flaky* upload _test_", "Fix the flaky upload test"),
+        ("Run `swift test` twice", "Run swift test twice"), ("Read [the plan](https://example.com/plan) first", "Read the plan first"),
+        ("~~old~~ new plan", "old new plan"), ("2*3 is six", "2*3 is six"), ("2 * 3 * 4 = 24", "2 * 3 * 4 = 24"), ("Lint *.swift and *.json", "Lint *.swift and *.json"), ("snake_case_name", "snake_case_name"),
+        ("**Unclosed briefing", "**Unclosed briefing"), ("***", "***"), ("**", "**"), ("` `", "` `"), ("[](https://example.com)", "[](https://example.com)"),
+        ("Fix the flaky upload test", "Fix the flaky upload test"), ("", "Untitled thread"), ("  \n", "Untitled thread"),
+    ])
+    func aTitleIsSaidWithoutItsMarkdownMarks(title: String, said: String) {
+        #expect(ThreadWords.title(title) == said)
+    }
+
     /// A session in a thread's computer is said by the harness it runs, by the kit's name for it (an unknown one by its id), or as
     /// a shell, and how long ago it was opened, as a list's row says an age; never by its name.
     @Test func aSessionIsSaidByItsHarnessOrAsAShellAndItsAge() {

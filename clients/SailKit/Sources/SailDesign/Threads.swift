@@ -35,9 +35,13 @@ public enum ThreadWords {
     }
 
     /// A thread's `title` as every place that names the thread shows it: its row, its header, its card, the jump field, its
-    /// sandbox's head in Terminals; ``untitled`` where it has none.
+    /// sandbox's head in Terminals; ``untitled`` where it has none. The server makes a title from a message's first line and leaves
+    /// the Markdown marks inside it (`**Morning briefing:** …`), which no title draws: they are read away
+    /// (``InlineMarkdown/plain(_:)``), and a title that is only marks is said as written.
     public static func title(_ title: String) -> String {
-        title.allSatisfy(\.isWhitespace) ? untitled : title
+        if title.allSatisfy(\.isWhitespace) { return untitled }
+        let plain = InlineMarkdown.plain(title)
+        return plain.allSatisfy(\.isWhitespace) ? title : plain
     }
 
     /// An agent's folded work (`message.steps`): how long it worked, in the units an age is said in

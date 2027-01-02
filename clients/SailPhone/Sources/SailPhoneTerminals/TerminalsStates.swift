@@ -18,7 +18,7 @@ struct TerminalsLoading: View {
     }
 }
 
-/// No sandbox at all: what a Cloud terminal is, in a line, and a workspace of the person's own to have one in, where they may; where
+/// No sandbox listed (none, or none but those stopped and not kept): what a Cloud terminal is, in a line, and a workspace of the person's own to have one in, where they may; where
 /// what they may do could not be read, that.
 struct EmptyList: View {
     let creates: Bool

@@ -5,7 +5,7 @@ import SailKitTestSupport
 import SailSession
 import Testing
 
-/// The Terminals list's sandboxes in every state, over a server whose every answer the test gives in its own order: their order and
+/// The Terminals list's sandboxes in every state, which of them are listed, over a server whose every answer the test gives in its own order: their order and
 /// words, a start and a keep from the ask to the stream's word of it, refusals, and answers and reads that overtake each other.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct CloudSandboxesTests {
@@ -59,10 +59,12 @@ import Testing
         HTTPResponse(status: status, headers: ["seq": String(seq)], body: try JSONSerialization.data(withJSONObject: body))
     }
 
+    /// A start's answer for a kept sandbox, which alone is listed stopped.
     private static func started(_ state: String, seq: Int) throws -> HTTPResponse {
         try Wire.answer("thread-computer-start", seq: seq) { body in
             var computer = body["computer"] as? [String: Any] ?? [:]
             computer["state"] = state
+            computer["keep_alive"] = true
             body["computer"] = computer
         }
     }
@@ -78,25 +80,72 @@ import Testing
 
     // MARK: What is listed
 
+    @Test func aSandboxThatDoesNotRunIsListedOnlyWhileItIsKeptOrHasASession() async throws {
+        let rig = Rig()
+        try await rig.list(
+            Self.sandbox("kept", "stopped", kept: true), Self.sandbox("keptfailed", "failed", kept: true), Self.sandbox("running", "running"),
+            Self.sandbox("starting", "starting"), Self.sandbox("hibernating", "hibernating"), Self.sandbox("held", "stopped", sessions: 1),
+            Self.sandbox("stopped", "stopped"), Self.sandbox("failed", "failed"), Self.sandbox("none", "none")
+        )
+        #expect(rig.model.sandboxes.map(\.id) == ["kept", "keptfailed", "held", "running", "starting", "hibernating"])
+        #expect(rig.model.group("stopped") == nil && rig.model.acts(of: "stopped").isEmpty && rig.model.start(thread: "stopped") == nil)
+        #expect(rig.model.acts(of: "kept") == [.start, .stopKeeping], "one kept is started from the list")
+        try await rig.list(Self.sandbox("stopped", "stopped"), Self.sandbox("failed", "failed"), seq: 11)
+        #expect(rig.model.state == .listed([]) && rig.model.computers.isEmpty, "only what is not listed: the list is empty, and says so")
+    }
+
+    @Test func aSandboxThatStopsLeavesTheListAndOneRefusedStaysUntilItsRefusalIsLetGo() async throws {
+        let rig = Rig()
+        try await rig.list(Self.sandbox("a", "running"), Self.sandbox("b", "running"))
+        let keeping = rig.model.keep(thread: "a")
+        try await rig.asked(Self.patch).reply(.failure(.unreachable("cut")))
+        await keeping?.value
+        try await rig.list(Self.sandbox("a", "stopped"), Self.sandbox("b", "stopped"), seq: 11)
+        #expect(rig.model.sandboxes.map(\.id) == ["a"], "the one that only stopped is gone, the one refused stands with why")
+        #expect(rig.model.group("a")?.refusal?.act == .keep && rig.model.group("a")?.standing == "Stopped" && rig.model.acts(of: "a") == [.start, .keep])
+        rig.model.dismissRefusal(thread: "a")
+        #expect(rig.model.state == .listed([]) && rig.model.group("a") == nil && rig.model.acts(of: "a").isEmpty)
+    }
+
+    @Test func aSandboxAskedOfStaysListedUntilItsAnswerAndAStartRefusedStaysWithWhy() async throws {
+        let rig = Rig()
+        try await rig.list(Self.sandbox("a", "stopped", kept: true))
+        let letting = rig.model.stopKeeping(thread: "a")
+        let asked = try await rig.asked(Self.patch)
+        let read = rig.model.told(.computers)
+        try await rig.answerList([Self.sandbox("a", "stopped")], seq: 11)
+        await read?.value
+        #expect(rig.model.group("a")?.busy == .stopKeeping && rig.model.group("a")?.kept == false, "it does not leave under the ask")
+        asked.answer(try Self.patched(kept: false, state: "stopped", seq: 11))
+        await letting?.value
+        #expect(rig.model.state == .listed([]), "kept no longer and stopped, it is listed no longer")
+        try await rig.list(Self.sandbox("a", "stopped", kept: true), seq: 12)
+        let starting = rig.model.start(thread: "a")
+        try await rig.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 12))
+        await starting?.value
+        try await rig.list(Self.sandbox("a", "stopped"), seq: 13)
+        #expect(rig.model.group("a")?.refusal?.act == .start && rig.model.acts(of: "a") == [.start, .keep], "a start refused stands with why, and is asked again")
+    }
+
     @Test func theKeptComeFirstThenThoseWithASessionThenTheRestAsTheServerOrdersThem() async throws {
         let rig = Rig()
         try await rig.list(
             Self.sandbox("k1", "running", kept: true), Self.sandbox("k2", "stopped", kept: true), Self.sandbox("r1", "running"),
             Self.sandbox("r2", "running", sessions: 1), Self.sandbox("s1", "starting"), Self.sandbox("r3", "running", sessions: 2), Self.sandbox("z1", "stopped")
         )
-        #expect(rig.model.sandboxes.map(\.id) == ["k1", "k2", "r2", "r3", "r1", "s1", "z1"])
+        #expect(rig.model.sandboxes.map(\.id) == ["k1", "k2", "r2", "r3", "r1", "s1"])
         #expect(rig.model.groups.map(\.id) == ["r2", "r3"])
         #expect(rig.model.computers.map(\.id) == ["k1", "r2", "r3", "r1"], "a new session starts only where one can")
     }
 
     @Test func aSandboxSaysWhereItStandsWhatItWasMadeFromAndWhereItIs() async throws {
         let rig = Rig()
-        let bare = Self.sandbox("d", "stopped").filter { !["template_name", "runner_id", "runner_kind", "runner_name"].contains($0.key) }
+        let bare = Self.sandbox("d", "stopped", kept: true).filter { !["template_name", "runner_id", "runner_kind", "runner_name"].contains($0.key) }
         try await rig.list(
             Self.sandbox("a", "running", kept: true), Self.sandbox("b", "starting", ["template_name": NSNull()]), Self.sandbox("c", "hibernating"), bare
         )
         let model = rig.model
-        #expect(model.sandboxes.map(\.id) == ["a", "b", "c", "d"], "a state this app does not know is listed too")
+        #expect(model.sandboxes.map(\.id) == ["a", "d", "b", "c"], "a state this app does not know is listed too")
         #expect(model.group("a")?.standing == nil && model.group("a")?.kept == true && model.group("a")?.place == "acme · This server")
         #expect(model.group("a")?.host == .init(id: "local", name: "This server", kind: .known(.local)))
         #expect(model.group("b")?.standing == "Starting…" && model.group("b")?.place == "This server")
@@ -106,10 +155,10 @@ import Testing
 
     @Test func whatMayBeAskedFollowsWhereItStandsAndWhatThePersonMayDo() async throws {
         let rig = Rig()
-        try await rig.list(Self.sandbox("a", "stopped"), Self.sandbox("b", "running", kept: true), Self.sandbox("c", "starting"))
-        #expect(rig.model.acts(of: "a") == [.start, .keep] && rig.model.acts(of: "b") == [.stopKeeping] && rig.model.acts(of: "c") == [.keep])
+        try await rig.list(Self.sandbox("a", "stopped", kept: true), Self.sandbox("b", "running", kept: true), Self.sandbox("c", "starting"))
+        #expect(rig.model.acts(of: "a") == [.start, .stopKeeping] && rig.model.acts(of: "b") == [.stopKeeping] && rig.model.acts(of: "c") == [.keep])
         #expect(rig.model.acts(of: "gone").isEmpty && rig.model.start(thread: "b") == nil && rig.model.keep(thread: "b") == nil)
-        #expect(rig.model.acts(of: "a").map(CloudTerminalsWords.said) == ["Start", "Keep sandbox"])
+        #expect(rig.model.acts(of: "a").map(CloudTerminalsWords.said) == ["Start", "Stop keeping"] && rig.model.acts(of: "c").map(CloudTerminalsWords.said) == ["Keep sandbox"])
         rig.standing = AgentsStanding(admin: false, writes: false)
         #expect(rig.model.acts(of: "a").isEmpty && rig.model.start(thread: "a") == nil, "a viewer is offered nothing the server refuses")
         rig.standing = .unread("Not reachable.")
@@ -121,7 +170,7 @@ import Testing
 
     @Test func aStoppedSandboxStartsAndRunsAsTheServerSaysIt() async throws {
         let rig = Rig()
-        try await rig.list(Self.sandbox("a", "stopped"), Self.sandbox("b", "stopped"))
+        try await rig.list(Self.sandbox("a", "stopped", kept: true), Self.sandbox("b", "stopped", kept: true))
         let starting = rig.model.start(thread: "a", on: "local")
         #expect(rig.model.group("a")?.busy == .start && rig.model.group("a")?.standing == "Starting…")
         #expect(rig.model.group("a")?.sandbox == .known(.stopped), "it starts once the server says so")
@@ -131,22 +180,22 @@ import Testing
         #expect(asked.request.body.map { String(decoding: $0, as: UTF8.self) } == #"{"runner_id":"local"}"#)
         asked.answer(try Self.started("starting", seq: 11))
         await starting?.value
-        #expect(rig.model.group("a")?.sandbox == .known(.starting) && rig.model.group("a")?.busy == nil && rig.model.acts(of: "a") == [.keep])
+        #expect(rig.model.group("a")?.sandbox == .known(.starting) && rig.model.group("a")?.busy == nil && rig.model.acts(of: "a") == [.stopKeeping])
         let read = rig.model.told(.computers)
-        try await rig.answerList([Self.sandbox("a", "running"), Self.sandbox("b", "stopped")], seq: 12)
+        try await rig.answerList([Self.sandbox("a", "running", kept: true), Self.sandbox("b", "stopped", kept: true)], seq: 12)
         await read?.value
         #expect(rig.model.group("a")?.standing == nil && rig.model.computers.map(\.id) == ["a"])
     }
 
     @Test func aStartRefusedIsSaidInTheServersWordsUntilAskedAgainOrLetGo() async throws {
         let rig = Rig()
-        try await rig.list(Self.sandbox("a", "stopped"))
+        try await rig.list(Self.sandbox("a", "stopped", kept: true))
         let starting = rig.model.start(thread: "a")
         try await rig.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 10))
         await starting?.value
         let refusal = try #require(rig.model.group("a")?.refusal)
         #expect(refusal.act == .start && refusal.problem.said.hasPrefix("You have ") && rig.model.group("a")?.busy == nil)
-        #expect(rig.model.group("a")?.standing == "Stopped" && rig.model.acts(of: "a") == [.start, .keep])
+        #expect(rig.model.group("a")?.standing == "Stopped" && rig.model.acts(of: "a") == [.start, .stopKeeping])
         rig.model.dismissRefusal(thread: "a")
         #expect(rig.model.group("a")?.refusal == nil)
         let again = rig.model.start(thread: "a")
@@ -154,7 +203,7 @@ import Testing
         await again?.value
         #expect(rig.model.group("a")?.refusal != nil)
         let read = rig.model.told(.computers)
-        try await rig.answerList([Self.sandbox("a", "starting")], seq: 11)
+        try await rig.answerList([Self.sandbox("a", "starting", kept: true)], seq: 11)
         await read?.value
         #expect(rig.model.group("a")?.refusal == nil, "one whose answer was lost was taken after all")
     }
@@ -163,16 +212,16 @@ import Testing
 
     @Test func aSandboxIsKeptAndKeptNoLonger() async throws {
         let rig = Rig()
-        try await rig.list(Self.sandbox("b", "running", sessions: 1), Self.sandbox("a", "stopped"))
+        try await rig.list(Self.sandbox("b", "running", sessions: 1), Self.sandbox("a", "starting"))
         let keeping = rig.model.keep(thread: "a")
-        #expect(rig.model.group("a")?.busy == .keep && rig.model.group("a")?.kept == false && rig.model.group("a")?.standing == "Stopped")
-        try await rig.asked(Self.patch).answer(try Self.patched(kept: true, state: "stopped", seq: 11))
+        #expect(rig.model.group("a")?.busy == .keep && rig.model.group("a")?.kept == false && rig.model.group("a")?.standing == "Starting…")
+        try await rig.asked(Self.patch).answer(try Self.patched(kept: true, state: "starting", seq: 11))
         await keeping?.value
         #expect(rig.model.group("a")?.kept == true && rig.model.sandboxes.map(\.id) == ["a", "b"], "the kept stand first")
         let letting = rig.model.stopKeeping(thread: "a")
         let asked = try await rig.asked(Self.patch)
         #expect(asked.request.body.map { String(decoding: $0, as: UTF8.self) } == #"{"keep_alive":false}"#)
-        asked.answer(try Self.patched(kept: false, state: "stopped", seq: 12))
+        asked.answer(try Self.patched(kept: false, state: "starting", seq: 12))
         await letting?.value
         #expect(rig.model.group("a")?.kept == false && rig.model.sandboxes.map(\.id) == ["b", "a"])
     }
@@ -205,12 +254,12 @@ import Testing
         try await rig.list(Self.sandbox("a", "running", kept: true), others[0], others[1], others[2], seq: 12)
         #expect(orders == [["k", "r", "a", "s"], ["a", "k", "r", "s"]])
         orders = []
-        try await rig.list(others[0], others[1], others[2], Self.sandbox("z", "stopped"), Self.sandbox("a", "stopped"), seq: 13)
+        try await rig.list(others[0], Self.sandbox("a", "stopped", kept: true), others[1], others[2], Self.sandbox("z", "stopped"), seq: 13)
         let starting = rig.model.start(thread: "a")
         try await rig.asked(Self.start).answer(try Self.started("starting", seq: 14))
         await starting?.value
-        try await rig.list(others[0], others[1], Self.sandbox("a", "starting"), others[2], Self.sandbox("z", "stopped"), seq: 15)
-        #expect(orders == [["k", "r", "s", "z", "a"], ["k", "r", "a", "s", "z"]])
+        try await rig.list(Self.sandbox("a", "starting", kept: true), others[0], others[1], others[2], Self.sandbox("z", "stopped"), seq: 15)
+        #expect(orders == [["k", "a", "r", "s"], ["a", "k", "r", "s"]])
     }
 
     // MARK: Races
@@ -233,11 +282,11 @@ import Testing
 
     @Test func aStartsAnswerThatComesAfterALaterReadTakesNothingBack() async throws {
         let rig = Rig()
-        try await rig.list(Self.sandbox("a", "stopped"))
+        try await rig.list(Self.sandbox("a", "stopped", kept: true))
         let starting = rig.model.start(thread: "a")
         let late = try await rig.asked(Self.start)
         let read = rig.model.told(.computers)
-        try await rig.answerList([Self.sandbox("a", "running")], seq: 13)
+        try await rig.answerList([Self.sandbox("a", "running", kept: true)], seq: 13)
         await read?.value
         late.answer(try Self.started("starting", seq: 11))
         await starting?.value
@@ -246,21 +295,21 @@ import Testing
 
     @Test func aReadSentBeforeAStartsAnswerButTrueAfterItIsTaken() async throws {
         let rig = Rig()
-        try await rig.list(Self.sandbox("a", "stopped"))
+        try await rig.list(Self.sandbox("a", "stopped", kept: true))
         let starting = rig.model.start(thread: "a")
         let answer = try await rig.asked(Self.start)
         let read = rig.model.told(.computers)
         let running = try await rig.asked("GET /v1/terminals")
         answer.answer(try Self.started("starting", seq: 11))
         await starting?.value
-        running.answer(try Self.listing([Self.sandbox("a", "running")], seq: 13))
+        running.answer(try Self.listing([Self.sandbox("a", "running", kept: true)], seq: 13))
         await read?.value
         #expect(rig.model.group("a")?.sandbox == .known(.running), "it is not left starting, with no event to come")
     }
 
     @Test func anAnswerAfterTheSignOutSaysNothing() async throws {
         let rig = Rig()
-        try await rig.list(Self.sandbox("a", "stopped"))
+        try await rig.list(Self.sandbox("a", "stopped", kept: true))
         let starting = rig.model.start(thread: "a")
         let late = try await rig.asked(Self.start)
         rig.signedIn = false
@@ -270,8 +319,8 @@ import Testing
         await starting?.value
         #expect(rig.model.state == .signedOut && rig.model.sandboxes.isEmpty)
         rig.signedIn = true
-        try await rig.list(Self.sandbox("a", "stopped"))
-        #expect(rig.model.group("a")?.refusal == nil && rig.model.group("a")?.busy == nil && rig.model.acts(of: "a") == [.start, .keep])
+        try await rig.list(Self.sandbox("a", "stopped", kept: true))
+        #expect(rig.model.group("a")?.refusal == nil && rig.model.group("a")?.busy == nil && rig.model.acts(of: "a") == [.start, .stopKeeping])
     }
 
     @Test func aServerThatCountsAnewAfterABreakIsReadAsItStands() async throws {
@@ -281,9 +330,9 @@ import Testing
         try await rig.asked(Self.patch).answer(try Self.patched(kept: true, seq: 91))
         await keeping?.value
         let read = rig.model.told(.connection)
-        try await rig.answerList([Self.sandbox("a", "stopped")], seq: 3)
+        try await rig.answerList([Self.sandbox("a", "starting")], seq: 3)
         await read?.value
-        #expect(rig.model.group("a")?.kept == false && rig.model.group("a")?.standing == "Stopped")
+        #expect(rig.model.group("a")?.kept == false && rig.model.group("a")?.standing == "Starting…")
     }
 
     /// Another device starts and keeps it: the server tells `computer.changed`, and the list, told by the store, reads it again.

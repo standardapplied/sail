@@ -7,7 +7,7 @@ import SwiftUI
 /// Terminals' side panel (DESIGN-SYSTEM.md section 6, Terminals), built from the kit on the panel's ground: its title row, with no
 /// action; This Mac, folding, the Mac's name on its tooltip, its head's `+` a menu (New terminal, New terminal in folder…), a
 /// one-line row a terminal, and under them why a folder chosen made none; then, signed in,
-/// the Cloud, folding, its head's `+` New workspace, each thread sandbox of the person's, running or not, under its sub-head
+/// the Cloud, folding, its head's `+` New workspace, each thread sandbox of the person's the kit lists (``SailPanels/CloudTerminalsModel/sandboxes``) under its sub-head
 /// (``CloudHead``) and its sessions one line each one level in under it, or the one line that says they load, there are none, or why
 /// they could not be read with Try again. The one row chosen is the terminal the main surface shows; a click shows it there, a double-click, F2 or its menu
 /// renames it.

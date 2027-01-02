@@ -12,7 +12,7 @@ import SailPhoneSessionDemo
 ///     -terminals-one      one sandbox, the recorded one with sessions that ask something
 ///
 /// Else a sandbox in every state: the recorded kept one, its sessions asking something; a kept one stopped; one running, its sessions
-/// renamed and asking otherwise; one starting; one stopped. Each is a recorded one altered as a test alters a golden; nothing else is
+/// renamed and asking otherwise; one starting; one stopped, which the server sends and the list leaves out. Each is a recorded one altered as a test alters a golden; nothing else is
 /// typed here that the server did not send. What the person asks of one is held, so the list shows it; one asked to start, and a
 /// workspace made, runs a moment later, as the stream then tells; one that failed to start is listed no more, as the server has it.
 /// A start of a sandbox another part of the demo holds is that part's to answer.
@@ -114,6 +114,9 @@ public struct TerminalsScript: DemoScript {
             let recorded = try goldens.exchange("thread-computer-start")
             var body = try recorded.object()
             body["thread_id"] = thread
+            var computer = body["computer"] as? [String: Any] ?? [:]
+            computer["keep_alive"] = held.sandbox(thread)?["keep_alive"]
+            body["computer"] = computer
             held.alter(thread) { $0["computer"] = ["state": "starting"] }
             return try Self.answered(recorded, body, seq: seq)
         case let .keep(thread, kept):

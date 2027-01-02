@@ -7,7 +7,7 @@ import SailTouchLook
 import SailTouchTerminal
 import SwiftUI
 
-/// The Terminals destination: every sandbox of the person's and the Cloud terminals on it. The plus starts a terminal in a sandbox that
+/// The Terminals destination: every sandbox of the person's the kit lists and the Cloud terminals on it. The plus starts a terminal in a sandbox that
 /// runs, or a workspace, for who may write. A row opens its terminal as a page of the
 /// Terminals tab's path on the shell, which draws it beside the list where the page is wide and over it where it is narrow; the
 /// list says which row is open and chooses another.
@@ -108,7 +108,7 @@ public struct TerminalsLaunch: Equatable, Sendable {
     }
 }
 
-/// The list: its states, every sandbox with its rows under it, what a sandbox's ask was refused, a row's swipe, menu and rename.
+/// The list: its states, every sandbox listed with its rows under it, what a sandbox's ask was refused, a row's swipe, menu and rename.
 struct TerminalList: View {
     let hub: TerminalsHub
     let open: (String) -> Void

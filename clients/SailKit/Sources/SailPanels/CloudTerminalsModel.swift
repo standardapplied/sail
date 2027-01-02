@@ -6,14 +6,14 @@ import SailDesign
 import SailSession
 import SailVT
 
-/// The person's Cloud terminals as a list shows them: each thread sandbox of theirs, running, starting or stopped, and its sessions
-/// under it, read from `GET /v1/terminals` on first showing and again when the store says a sandbox or its terminal sessions changed
+/// The person's Cloud terminals as a list shows them: each thread sandbox of theirs that is live or theirs to come back to
+/// (``sandboxes``), and its sessions under it, read from `GET /v1/terminals` on first showing and again when the store says a sandbox or its terminal sessions changed
 /// (`terminal.sessions.changed`, `computer.changed`, the stream back after a break), never on a timer. It names a session as every place
 /// does (its title, else what it runs), carries what the host says the session asks of the person (WIRE.md 4t), and holds the person's
 /// own writes over the read: a rename shows at once and is taken back, the refusal said, where the server refuses it; a session just
 /// shown is not still asking.
 ///
-/// A stopped sandbox is started from here, and any is kept or kept no longer (WIRE.md 4zza), one ask at a time each. What the server
+/// A stopped sandbox that is listed is started from here, and any is kept or kept no longer (WIRE.md 4zza), one ask at a time each. What the server
 /// answers is placed at the answer's cursor: a read from before it is not taken but asked again, so it takes nothing back, and a read
 /// as late as it stands. Where a sandbox stands is only ever the server's word, never a guess of the time a start takes.
 ///
@@ -231,8 +231,11 @@ public final class CloudTerminalsModel {
 
     // MARK: What is listed
 
-    /// Every sandbox, with or without a session, running or not: the list's sections. Those kept come first, then those with a session
-    /// open, then the rest; each in the server's own order (running, starting, then stopped, the latest to change first).
+    /// The list's sections: every sandbox that runs or is on its way to (starting, or standing by a word this app does not know), that
+    /// is kept, that has a session, or that the person asks something of now or was last refused. One that does not run (stopped,
+    /// failed, none) and is none of those is not listed: every thread an agent ran leaves one, and nothing is to be done with it
+    /// here. Those kept come first, then those with a session open, then the rest; each in the server's own order (running,
+    /// starting, then stopped, the latest to change first).
     public var sandboxes: [Group] {
         guard case let .listed(groups) = state else { return [] }
         return groups
@@ -336,9 +339,19 @@ public final class CloudTerminalsModel {
         guard let listed else { return }
         let held = Dictionary(listed.computers.map { ($0.threadID, $0) }, uniquingKeysWith: { first, _ in first })
         refusals = refusals.filter { thread, refusal in held[thread].map { !Self.isDone(refusal.act, $0) } ?? false }
-        let kept = listed.computers.filter(\.kept), others = listed.computers.filter { !$0.kept }
+        let shown = listed.computers.filter(lists)
+        let kept = shown.filter(\.kept), others = shown.filter { !$0.kept }
         state = .listed((kept + others.filter { !$0.sessions.isEmpty } + others.filter(\.sessions.isEmpty)).map(group))
         onChange()
+    }
+
+    /// Whether `computer` is listed (``sandboxes``).
+    private func lists(_ computer: ThreadTerminals) -> Bool {
+        switch computer.computer.state {
+        case .known(.running), .known(.starting), .unknown: true
+        case .known(.stopped), .known(.failed), .known(.none):
+            computer.kept || !computer.sessions.isEmpty || asks[computer.threadID] != nil || refusals[computer.threadID] != nil
+        }
     }
 
     private func group(_ computer: ThreadTerminals) -> Group {
