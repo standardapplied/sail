@@ -1,0 +1,13 @@
+{
+  "data": {
+    "channel_id": "",
+    "object": {
+      "id": "backend",
+      "kind": "template"
+    },
+    "schema_version": 1,
+    "type": "foundations.changed"
+  },
+  "event": "change",
+  "id": 2
+}

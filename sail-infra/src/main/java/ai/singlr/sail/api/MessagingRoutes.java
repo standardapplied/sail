@@ -45,7 +45,7 @@ final class MessagingRoutes {
         new GuidedSignInEndpoint(stores, turns, computer.computers(), guidedSignInManager);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
-    var environment = new EnvironmentEndpoints(environments, environments.named().store());
+    var environment = new EnvironmentEndpoints(environments);
     var template = new TemplateEndpoints(environments, terminal);
     var queue = new ThreadQueueEndpoints(stores, turns);
     var scale = new ScaleEndpoints(stores);
