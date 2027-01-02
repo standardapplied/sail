@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.84.28
+
+- **Terminals lists only the sandboxes you can use now, and Settings no longer lists Environments.** The Cloud section of Terminals, on the Mac and the iPhone, no longer fills with a Stopped line for every thread an agent once ran: a sandbox is listed while it runs or starts, while it has a terminal open, or while you keep it, and one you keep still shows when it is stopped, with Start beside it. On the Mac's Tasks board, a card shows its focus ring only once you use the keyboard there, whole on every side, and a card with no state icon starts at its edge. The Environments page is gone from the Mac's Settings (templates are managed in Settings ▸ Templates, and each channel still opens its own Environment); if Settings was last left on Environments, it opens on Company. On the iPhone, a template that is not built and a channel with no template yet say so in words alone.
+- **Channel setup shows assigned template display names, supports detaching with `null`, and closes write-path template discovery for restricted members.** `GET /v1/channels/{c}/setup` and `PUT /v1/channels/{c}/template` now return `template_name` alongside `template` whenever a channel is bound to a template (including legacy project links without template metadata, falling back to the slug) and omit both when unassigned or detached. Sending `{"template": null}` detaches a channel's template back to the company default, while missing, blank, or non-string `template` values fail with `422` and a field remedy. Restricted members without scope on a template now receive `404` on template assign, update, and delete writes, matching template reads.
+
 ## 0.84.27
 
 - **The Mac app needs macOS 26.** The app and its kit are built for macOS 26 and later, and are built and tested with Xcode 27.3 on macOS 27.
